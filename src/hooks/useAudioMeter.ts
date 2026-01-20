@@ -77,6 +77,9 @@ export function useAudioMeter() {
       const bufferLength = analyser.frequencyBinCount;
       const dataArray = new Float32Array(bufferLength);
 
+      const smoothingFactor = 0.1; // Smoothing factor for EMA
+      let smoothedDb = 0;
+
       const updateDecibel = () => {
         if (!analyserRef.current) return;
 
@@ -89,18 +92,29 @@ export function useAudioMeter() {
         }
         const rms = Math.sqrt(sumSquares / bufferLength);
 
-        // Calculate dB
-        // Reference value calculation
+        // Calculate dB relative to full scale (dBFS)
         let db = 20 * Math.log10(rms);
-        // Avoid -Infinity
-        if (!isFinite(db)) db = -100;
+
+        // Avoid -Infinity and provide a realistic noise floor
+        if (!isFinite(db) || db < -100) db = -100;
 
         // Offset to simulate SPL (approximate calibration)
-        const calibratedDb = Math.max(0, db + 100);
+        // Adjusted from 100 back to 90 to be more conservative
+        // as many mics are quite sensitive.
+        const currentDb = Math.max(0, db + 90);
+
+        // Smoothing (Exponential Moving Average)
+        // to prevent jumpy readings
+        if (smoothedDb === 0) {
+          smoothedDb = currentDb;
+        } else {
+          smoothedDb =
+            smoothedDb * (1 - smoothingFactor) + currentDb * smoothingFactor;
+        }
 
         setState((prev) => ({
           ...prev,
-          decibel: calibratedDb,
+          decibel: smoothedDb,
           isListening: true,
           error: null,
         }));
